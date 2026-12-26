@@ -1,0 +1,21 @@
+{
+  "name": "newfiescoretest",
+  "version": "1.0.0",
+  "description": "A reusable Node.js library for authentication, permissions, users, databases, logging, and utilities.",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test.js"
+  },
+  "keywords": [
+    "newfies",
+    "nodejs",
+    "library",
+    "authentication",
+    "permissions"
+  ],
+  "author": "Newfies",
+  "license": "GPL-3.0",
+  "dependencies": {
+    "argon2": "^0.45.3"
+  }
+}
