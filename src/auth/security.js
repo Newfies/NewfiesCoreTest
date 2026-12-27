@@ -224,11 +224,20 @@ class Security {
     }
 
     async recordSuccess(userId, ipAddress = null) {
+        // Only clear IP records that are not permanently or actively blocked.
+        // Expired temporary blocks are safe to remove.
+        const timestamp = new Date().toISOString();
+
         await this.database.run(
             `DELETE FROM auth_security
              WHERE user_id = ?
-                OR (? IS NOT NULL AND ip_address = ?)`,
-            [userId, ipAddress, ipAddress]
+                OR (
+                    ? IS NOT NULL
+                    AND ip_address = ?
+                    AND permanently_blocked = 0
+                    AND (blocked_until IS NULL OR blocked_until <= ?)
+                )`,
+            [userId, ipAddress, ipAddress, timestamp]
         );
     }
 

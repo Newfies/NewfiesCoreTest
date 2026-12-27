@@ -188,16 +188,27 @@ class Sessions {
             Date.parse(session.max_expires_at)
         );
 
+        // Calculate the updated timestamps once so the database
+        // and returned session object use exactly the same values.
+        const updatedLastActivityAt = new Date(now).toISOString();
+
+        const updatedExpiresAt = new Date(newExpiration).toISOString();
+
         await this.database.run(
             `UPDATE auth_sessions
              SET last_activity_at = ?, expires_at = ?
              WHERE id = ?`,
             [
-                new Date(now).toISOString(),
-                new Date(newExpiration).toISOString(),
+                updatedLastActivityAt,
+                updatedExpiresAt,
                 session.id
             ]
         );
+
+        // Keep the in-memory session synchronized with SQLite.
+        // Without this, callers receive the old expiration timestamp.
+        session.last_activity_at = updatedLastActivityAt;
+        session.expires_at = updatedExpiresAt;
 
         return {
             session,

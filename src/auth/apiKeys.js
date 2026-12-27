@@ -17,10 +17,9 @@ class APIKeys {
     }
 
     async initialize() {
-        if (!this.auth.config.apiKeys.enabled) {
-            return this;
-        }
-
+        // Always create the API keys table, even when API keys are disabled.
+        // Other Auth operations, such as account deletion, may still need
+        // to access this table to clean up existing API key records.
         await this.database.run(`
             CREATE TABLE IF NOT EXISTS auth_api_keys (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

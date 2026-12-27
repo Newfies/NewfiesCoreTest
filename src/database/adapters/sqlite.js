@@ -112,7 +112,13 @@ class SQLite {
 
             return result;
         } catch (error) {
-            await this.run("ROLLBACK");
+            // Attempt to roll back without masking the original error.
+            try {
+                await this.run("ROLLBACK");
+            } catch {
+                // Preserve the original error if rollback also fails.
+            }
+
             throw error;
         }
     }

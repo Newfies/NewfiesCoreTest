@@ -287,6 +287,31 @@ class Auth extends EventEmitter {
 
         this.password.validate(password);
 
+        // Resolve and validate every assigned group BEFORE creating the user.
+        // This prevents orphaned user and auth_account records if a group
+        // does not exist.
+        const assignedGroups = groups === null
+            ? this.config.registration.defaultGroups
+            : groups;
+
+        const resolvedGroups = [];
+
+        for (const groupName of assignedGroups) {
+            const group = await this.permissions.getGroupByName(
+                groupName
+            );
+
+            if (!group) {
+                throw this.createError(
+                    "GROUP_NOT_FOUND",
+                    `Default group '${groupName}' does not exist.`
+                );
+            }
+
+            resolvedGroups.push(group);
+        }
+
+        // All groups are valid, so user creation can safely proceed.
         const user = await this.users.create({
             username,
             email,
@@ -306,22 +331,8 @@ class Auth extends EventEmitter {
             [user.id, status, timestamp, timestamp]
         );
 
-        const assignedGroups = groups === null
-            ? this.config.registration.defaultGroups
-            : groups;
-
-        for (const groupName of assignedGroups) {
-            const group = await this.permissions.getGroupByName(
-                groupName
-            );
-
-            if (!group) {
-                throw this.createError(
-                    "GROUP_NOT_FOUND",
-                    `Default group '${groupName}' does not exist.`
-                );
-            }
-
+        // Use the previously resolved groups instead of looking them up again.
+        for (const group of resolvedGroups) {
             await this.permissions.addToGroup(
                 user.id,
                 group.id
@@ -350,9 +361,24 @@ class Auth extends EventEmitter {
                 return this.users.getById(id);
             }
 
-            case "both":
-                return this.users.getByUsername(identifier) ||
-                    this.users.getById(Number(identifier));
+            case "both": {
+                // Await the username lookup before checking the user ID.
+                // Async functions return Promises, which are always truthy.
+                const byUsername = await this.users.getByUsername(identifier);
+
+                if (byUsername) {
+                    return byUsername;
+                }
+
+                const id = Number(identifier);
+
+                // Only query the database when the identifier is a valid ID.
+                if (!Number.isInteger(id) || id < 1) {
+                    return null;
+                }
+
+                return this.users.getById(id);
+            }
 
             default:
                 throw new Error(
@@ -378,8 +404,14 @@ class Auth extends EventEmitter {
             );
         }
 
-        const ipAddress = this.config.session.storeMetadata
-            ? options.metadata?.ipAddress || null
+        // Always extract the IP address so security checks can use it,
+        // regardless of whether session metadata storage is enabled.
+        const ipAddress = options.metadata?.ipAddress || null;
+
+        // Only store the IP address in login history when metadata storage
+        // is enabled. This does not affect security checks.
+        const loggedIpAddress = this.config.session.storeMetadata
+            ? ipAddress
             : null;
 
         let user = null;
@@ -446,7 +478,13 @@ class Auth extends EventEmitter {
                 options
             );
 
-            this.recordLoginHistory(user.id, true, ipAddress);
+            // Wait for the login history write to finish.
+            // This prevents an unhandled promise rejection on failure.
+            await this.recordLoginHistory(
+                user.id,
+                true,
+                loggedIpAddress
+            );
 
             this.emit("user:logged-in", {
                 user,
@@ -468,7 +506,7 @@ class Auth extends EventEmitter {
             this.recordLoginHistory(
                 user ? user.id : null,
                 false,
-                ipAddress
+                loggedIpAddress
             ).catch(() => {});
 
             this.emit("login:failed", {
@@ -506,8 +544,12 @@ class Auth extends EventEmitter {
             session: {
                 id: result.session.id,
                 createdAt: result.session.created_at,
-                lastActivityAt: new Date().toISOString(),
+
+                // Use the timestamps updated by sessions.verify().
+                // These values now match the session stored in SQLite.
+                lastActivityAt: result.session.last_activity_at,
                 expiresAt: result.session.expires_at,
+
                 maxExpiresAt: result.session.max_expires_at
             }
         };
