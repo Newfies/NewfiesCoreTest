@@ -6,6 +6,7 @@ const logging = require("./src/logging");
 const users = require("./src/users");
 const permissions = require("./src/permissions");
 const timer = require("./src/timer");
+const auth = require("./src/auth");
 
 module.exports = {
     encryption,
@@ -13,5 +14,6 @@ module.exports = {
     logging,
     users,
     permissions,
-    timer
+    timer,
+    auth
 };

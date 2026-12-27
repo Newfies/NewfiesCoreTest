@@ -16,6 +16,7 @@ class Timer extends EventEmitter {
 
         this.initialized = false;
         this.scheduledTimers = new Map();
+        this.internalTimers = new Map();
     }
 
     // Validate an ID
@@ -72,12 +73,19 @@ class Timer extends EventEmitter {
         };
 
         // Check for relative durations, such as 5min or 2h 30m
-        const matches = [...duration.matchAll(/(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)\b/gi)];
+        const matches = [
+            ...duration.matchAll(
+                /(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)\b/gi
+            )
+        ];
 
         if (matches.length > 0) {
             const matchedText = matches.map(match => match[0]).join("");
 
-            if (matchedText.replace(/\s/g, "").toLowerCase() !== duration.replace(/\s/g, "").toLowerCase()) {
+            if (
+                matchedText.replace(/\s/g, "").toLowerCase() !==
+                duration.replace(/\s/g, "").toLowerCase()
+            ) {
                 throw new Error("Invalid duration format.");
             }
 
@@ -331,7 +339,7 @@ class Timer extends EventEmitter {
         return timer;
     }
 
-        // Create a timer
+    // Create a timer
     async create({
         userId = null,
         requestingUserId = userId,
@@ -376,6 +384,23 @@ class Timer extends EventEmitter {
             }
         }
 
+        return this.insertTimer(userId, duration, timezone);
+    }
+
+    // Internal timer creation for modules such as Auth.
+    // Does not require a user or user permission.
+    async createInternal({ duration, timezone = null } = {}) {
+        this.checkInitialized();
+
+        const timer = await this.insertTimer(null, duration, timezone);
+
+        this.internalTimers.set(timer.id, true);
+
+        return timer;
+    }
+
+    // Insert a timer into the database and schedule it
+    async insertTimer(userId, duration, timezone = null) {
         const durationMs = this.parseDuration(duration, timezone);
         const now = Date.now();
         const timestamp = this.getTimestamp();
@@ -564,6 +589,7 @@ class Timer extends EventEmitter {
         await this.validateAccess(id, userId);
 
         this.clearScheduledTimer(id);
+        this.internalTimers.delete(id);
 
         const result = await this.database.run(
             "DELETE FROM timers WHERE id = ?",
@@ -676,12 +702,33 @@ class Timer extends EventEmitter {
         if (result.changes > 0) {
             const timer = await this.getTimerById(id);
 
+            this.internalTimers.delete(id);
+
             this.emit("expired", timer);
 
             return true;
         }
 
         return false;
+    }
+
+    // Cancel an internal timer without requiring user permissions
+    async cancelInternal(id) {
+        this.validateId(id);
+
+        if (!this.internalTimers.has(id)) {
+            return false;
+        }
+
+        this.clearScheduledTimer(id);
+        this.internalTimers.delete(id);
+
+        const result = await this.database.run(
+            "DELETE FROM timers WHERE id = ?",
+            [id]
+        );
+
+        return result.changes > 0;
     }
 
     // Stop all scheduled timers without deleting database records
@@ -691,6 +738,7 @@ class Timer extends EventEmitter {
         }
 
         this.scheduledTimers.clear();
+        this.internalTimers.clear();
 
         this.initialized = false;
     }

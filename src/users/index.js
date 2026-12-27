@@ -16,25 +16,73 @@ class Users {
         await this.database.run(`
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT NOT NULL UNIQUE,
-                email TEXT NOT NULL UNIQUE,
+                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                email TEXT UNIQUE,
                 password_hash TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
         `);
 
+        // Check whether the existing database needs migration
+        const columns = await this.database.all(
+            "PRAGMA table_info(users)"
+        );
+
+        const emailColumn = columns.find(
+            column => column.name === "email"
+        );
+
+        if (emailColumn && emailColumn.notnull === 1) {
+            await this.database.transaction(async db => {
+                await db.run(`
+                    CREATE TABLE users_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                        email TEXT UNIQUE,
+                        password_hash TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                `);
+
+                await db.run(`
+                    INSERT INTO users_new (
+                        id,
+                        username,
+                        email,
+                        password_hash,
+                        created_at,
+                        updated_at
+                    )
+                    SELECT
+                        id,
+                        username,
+                        email,
+                        password_hash,
+                        created_at,
+                        updated_at
+                    FROM users
+                `);
+
+                await db.run("DROP TABLE users");
+                await db.run("ALTER TABLE users_new RENAME TO users");
+            });
+        }
+
         return this;
     }
 
     // Create a new user
-    async create({ username, email, password }) {
+    async create({ username, email = null, password } = {}) {
         if (typeof username !== "string" || !username.trim()) {
             throw new Error("Username must be a non-empty string.");
         }
 
-        if (typeof email !== "string" || !email.trim()) {
-            throw new Error("Email must be a non-empty string.");
+        if (email !== null && (
+            typeof email !== "string" || !email.trim()
+        )) {
+            throw new Error("Email must be a non-empty string or null.");
         }
 
         if (typeof password !== "string" || !password) {
@@ -42,7 +90,10 @@ class Users {
         }
 
         username = username.trim();
-        email = email.trim().toLowerCase();
+
+        if (email !== null) {
+            email = email.trim().toLowerCase();
+        }
 
         const existingUsername = await this.getByUsername(username);
 
@@ -50,10 +101,12 @@ class Users {
             throw new Error("Username is already registered.");
         }
 
-        const existingEmail = await this.getByEmail(email);
+        if (email !== null) {
+            const existingEmail = await this.getByEmail(email);
 
-        if (existingEmail) {
-            throw new Error("Email is already registered.");
+            if (existingEmail) {
+                throw new Error("Email is already registered.");
+            }
         }
 
         const passwordHash = await encryption.hashPassword(password);
@@ -83,18 +136,37 @@ class Users {
 
     // Retrieve a user by username
     async getByUsername(username) {
+        if (typeof username !== "string") {
+            return null;
+        }
+
         return this.database.get(
-            "SELECT id, username, email, created_at, updated_at FROM users WHERE username = ?",
+            "SELECT id, username, email, created_at, updated_at FROM users WHERE username = ? COLLATE NOCASE",
             [username.trim()]
         );
     }
 
     // Retrieve a user by email
     async getByEmail(email) {
+        if (typeof email !== "string") {
+            return null;
+        }
+
         return this.database.get(
             "SELECT id, username, email, created_at, updated_at FROM users WHERE email = ?",
             [email.trim().toLowerCase()]
         );
+    }
+
+    // Internal authentication helper.
+    // Never return password hashes through normal user lookups.
+    async getPasswordHash(id) {
+        const user = await this.database.get(
+            "SELECT password_hash FROM users WHERE id = ?",
+            [id]
+        );
+
+        return user ? user.password_hash : null;
     }
 
     // Update a user's information
@@ -110,16 +182,34 @@ class Users {
 
             let value = updates[field];
 
+            if (field === "email" && value === null) {
+                fields.push("email = ?");
+                values.push(null);
+                continue;
+            }
+
             if (typeof value !== "string" || !value.trim()) {
                 throw new Error(`${field} must be a non-empty string.`);
             }
 
             if (field === "username") {
                 value = value.trim();
+
+                const existing = await this.getByUsername(value);
+
+                if (existing && existing.id !== id) {
+                    throw new Error("Username is already registered.");
+                }
             }
 
             if (field === "email") {
                 value = value.trim().toLowerCase();
+
+                const existing = await this.getByEmail(value);
+
+                if (existing && existing.id !== id) {
+                    throw new Error("Email is already registered.");
+                }
             }
 
             if (field === "password") {
