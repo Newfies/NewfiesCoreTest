@@ -65,5 +65,26 @@ A test build of an upcoming library I intend to use for my NodeJS projects/serve
 - [x] Retrieve a user's effective permissions.
 - [x] Retrieve a user's groups.
 
+### Timers
+- [x] Timer creation.
+- [x] Timer retrieval by ID.
+- [x] Retrieve all accessible timers.
+- [x] Retrieve remaining timer duration.
+- [x] Pause timers.
+- [x] Resume paused timers.
+- [x] Stop timers.
+- [x] Start stopped timers.
+- [x] Restart timers.
+- [x] Delete timers.
+- [x] Automatic timer expiration.
+- [x] Timer expiration events.
+- [x] Timer ownership.
+- [x] Prevent users from managing other users' timers without permission.
+- [x] System timers (timers without an assigned user).
+- [x] Permission-controlled system timer creation.
+- [x] Permission-controlled system timer viewing and management.
+- [x] Integration with the Users module.
+- [x] Integration with the Permissions module.
+
 > [!IMPORTANT]
 > This project is being made with the usage of AI and will be recreated later on. This project is also a test build, things may not work properly and is being used to get an understanding of how it will be made. Some of the comments will be explanations or descriptions intended for myself as I learn more about the script.
